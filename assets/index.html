@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playlist Library</title>
+<style>
+:root{
+  --bg:#eef1f5;--surface:#fff;--ink:#17233b;--dim:#55627b;--line:#d8dee8;
+  --accent:#2b50d6;--on-accent:#fff;--mark:#ffe27a;--old:#9a4308;--oldbg:#ffeadb;
+  --ui:"Avenir Next",Avenir,-apple-system,system-ui,sans-serif;
+  --read:Charter,"Iowan Old Style",Georgia,serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#101828;--surface:#182338;--ink:#e8edf7;--dim:#9eabc4;--line:#2b3955;
+  --accent:#93acff;--on-accent:#0f1a33;--mark:#6b5600;--old:#ffb98a;--oldbg:#45291a;
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--ui)}
+.wrap{max-width:1120px;margin:0 auto;padding:36px 24px 96px}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+
+/* Time ledger */
+h1{font-size:clamp(30px,5vw,46px);line-height:1.1;margin:0;font-weight:700;letter-spacing:-.015em;font-variant-numeric:tabular-nums}
+.sub{color:var(--dim);margin:8px 0 20px}
+.ledger{display:flex;gap:2px;height:28px;border-radius:6px;overflow:hidden;background:var(--line)}
+.ledger button{border:0;padding:0;min-width:6px;background:var(--hue);transition:opacity .2s}
+.ledger button.faded{opacity:.25}
+.ledger button:focus-visible{outline-offset:-3px;outline-color:var(--ink)}
+
+.add{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;max-width:640px}
+.add input{flex:1;min-width:220px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.add .btn{padding:8px 18px;font-size:14px}
+#importbox{max-width:640px;margin-top:8px;font-size:14px;white-space:pre-line}
+#importbox p{margin:0 0 6px}
+
+.switch{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+.switch button{border:1px solid var(--line);background:none;border-radius:999px;padding:5px 14px;font-size:14px}
+.switch button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
+
+.layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:32px;margin-top:32px;align-items:start}
+aside{position:sticky;top:16px;min-width:0}
+nav{display:flex;flex-direction:column;gap:2px}
+details{margin-top:16px;padding:0 10px;font-size:13px;color:var(--dim)}
+summary{cursor:pointer}
+.playlist{display:flex;justify-content:space-between;gap:10px;margin-top:10px;color:var(--ink)}
+.move{border:0;background:none;color:var(--dim);font-size:13px;max-width:200px;cursor:pointer}
+nav button{display:grid;grid-template-columns:12px 1fr auto;gap:10px;align-items:center;text-align:left;border:0;background:none;border-radius:8px;padding:8px 10px;font-size:14px;line-height:1.3}
+nav button:hover{background:var(--surface)}
+nav button[aria-pressed=true]{background:var(--surface);font-weight:600}
+.dot{width:12px;height:12px;border-radius:3px;background:var(--hue)}
+.num{color:var(--dim);font-size:13px;font-weight:400;font-variant-numeric:tabular-nums}
+
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.tools input{flex:1;min-width:200px}
+.tools input,.tools select{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+h2{display:flex;align-items:center;gap:10px;font-size:19px;margin:28px 0 10px}
+.group{background:var(--surface);border-radius:12px;overflow:hidden}
+article{padding:16px;border-top:1px solid var(--line)}
+article:first-child{border-top:0}
+.row{display:flex;gap:16px}
+.thumb{position:relative;flex:none;width:176px;height:99px;border-radius:8px;overflow:hidden;background:var(--line)}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.length{position:absolute;right:4px;bottom:4px;background:rgb(10 16 30/.85);color:#fff;border-radius:4px;padding:0 6px;font-size:12px;font-variant-numeric:tabular-nums}
+article.seen .thumb img{filter:grayscale(1);opacity:.45}
+article.seen h3 a{color:var(--dim)}
+.info{min-width:0;flex:1}
+h3{font-size:16px;line-height:1.35;margin:0 0 2px;font-weight:600}
+h3 a{color:var(--ink)}
+.meta{display:flex;flex-wrap:wrap;column-gap:14px;color:var(--dim);font-size:13px}
+.old{background:var(--oldbg);color:var(--old);border-radius:4px;padding:0 6px}
+.actions{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:10px;font-size:13px}
+.btn{border:1px solid var(--line);background:none;border-radius:8px;padding:5px 14px;font-size:13px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn:disabled{opacity:.6;cursor:default}
+.plain{border:0;background:none;padding:0;color:var(--dim);font-size:13px}
+.plain:hover{color:var(--ink)}
+.note{color:var(--old);margin:10px 0 0;font-size:14px}
+
+/* Summary: the part people read */
+.sum{font:16px/1.6 var(--read);margin-top:14px;padding-top:14px;border-top:1px solid var(--line);max-width:68ch;animation:open .2s ease-out}
+@keyframes open{from{opacity:0;transform:translateY(-4px)}}
+.sum p{margin:0 0 12px}
+.points{list-style:none;margin:0 0 14px;padding:0}
+.points li{display:grid;grid-template-columns:64px 1fr;gap:8px;margin-bottom:8px}
+.points a{font:13px/2 var(--ui);font-variant-numeric:tabular-nums}
+.part h4{font:600 14px var(--ui);margin:18px 0 6px;font-variant-numeric:tabular-nums}
+.sum .btn{font-family:var(--ui)}
+.verdict{background:linear-gradient(transparent 55%,var(--mark) 55%);font-weight:700}
+.cost{font:12px var(--ui);color:var(--dim)}
+
+.more{display:block;margin:12px auto 0}
+.empty{background:var(--surface);border-radius:12px;padding:32px;margin-top:20px;color:var(--dim)}
+#status{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;width:min(620px,calc(100% - 32px));background:var(--surface);border:1px solid var(--accent);border-radius:12px;padding:12px 16px;box-shadow:0 8px 28px rgb(10 16 30/.25)}
+progress{width:100%;height:6px;accent-color:var(--accent)}
+#stage{font-size:13px;color:var(--dim)}
+
+@media (max-width:800px){
+  .layout{grid-template-columns:minmax(0,1fr);gap:16px;margin-top:20px}
+  aside{position:static}
+  nav{flex-direction:row;overflow-x:auto;padding-bottom:4px}
+  nav button{flex:none;background:var(--surface)}
+  nav button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--accent)}
+}
+@media (max-width:520px){
+  .wrap{padding:24px 14px 96px}
+  .row{gap:12px}
+  .thumb{width:112px;height:63px}
+  article{padding:12px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="switch" id="switch" role="group" aria-label="Playlist" hidden></div>
+  <h1 id="headline">Loading your library…</h1>
+  <p class="sub" id="info"></p>
+  <div class="ledger" id="ledger" aria-label="Hours left to watch, by category"></div>
+  <form class="add" id="add">
+    <input id="url" type="url" required placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link">
+    <button class="btn primary" id="addbtn">Add playlist</button>
+  </form>
+  <div id="importbox" role="status"></div>
+</header>
+<div class="layout">
+  <aside>
+    <nav id="nav" aria-label="Categories"></nav>
+    <details id="manage"><summary>Playlists</summary><div id="playlists"></div><p class="note" id="managenote" hidden></p></details>
+  </aside>
+  <main>
+    <div class="tools">
+      <input id="q" type="search" placeholder="Search titles and channels" aria-label="Search">
+      <select id="sort" aria-label="Sort by">
+        <option value="new">Newest first</option>
+        <option value="short">Shortest first</option>
+        <option value="long">Longest first</option>
+      </select>
+      <select id="filter" aria-label="Show">
+        <option value="all">All videos</option>
+        <option value="unwatched">Not watched</option>
+        <option value="summarized">Summarized</option>
+      </select>
+    </div>
+    <div id="list"></div>
+  </main>
+</div>
+</div>
+<div id="status" hidden role="status"><progress id="bar" max="100" value="0"></progress><div id="stage"></div></div>
+<script>
+const PAGE_SIZE = 12;
+// Category colours, assigned in the order categories arrive.
+const HUES = ["#3d63dd","#d9480f","#0f8a74","#a43fb0","#b7791f","#d6336c","#3f8f2f","#5b6b8c","#0b7fab","#7a52c7"];
+let lib = {categories: [], playlists: []}, chosen = null, job = {running: false}, timer = null;
+const cards = new Map(), shown = new Map(), hues = new Map();
+const $ = id => document.getElementById(id);
+let watched = new Set();
+try { watched = new Set(JSON.parse(localStorage.getItem("watched") || "[]")); } catch (e) {}
+
+// Video text is untrusted: only ever set it as text, never as HTML.
+function el(tag, props, ...kids) {
+  const n = Object.assign(document.createElement(tag), props || {});
+  n.append(...kids.filter(Boolean));
+  return n;
+}
+function hued(node, name) { node.style.setProperty("--hue", hues.get(name)); return node; }
+const link = (url, text) => el("a", {href: url, target: "_blank", rel: "noopener noreferrer", textContent: text});
+const seconds = at => String(at).split(":").reduce((t, x) => t * 60 + (parseInt(x, 10) || 0), 0);
+const length = s => !s ? "" : s >= 3600 ? Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m" : Math.max(1, Math.round(s / 60)) + "m";
+const hours = s => s >= 36000 ? Math.round(s / 3600) + " hours" : s >= 3600 ? (s / 3600).toFixed(1) + " hours" : Math.round(s / 60) + " minutes";
+const unwatched = videos => videos.filter(v => !watched.has(v.id) && v.available);
+const total = videos => videos.reduce((t, v) => t + (v.duration || 0), 0);
+// The playlist being looked at ("" is all of them). Switching only filters saved data.
+let current = "";
+try { current = localStorage.getItem("playlist") || ""; } catch (e) {}
+const categories = () => !current ? lib.categories
+  : lib.categories.map(c => ({name: c.name, videos: c.videos.filter(v => v.playlists.includes(current))})).filter(c => c.videos.length);
+const everything = () => categories().flatMap(c => c.videos);
+function show(id) {
+  current = id; chosen = null;
+  try { localStorage.setItem("playlist", id); } catch (e) {}
+  switcher(); ledger(); nav(); list();
+}
+function switcher() {
+  const count = id => lib.categories.reduce((n, c) => n + c.videos.filter(v => !id || v.playlists.includes(id)).length, 0);
+  const tab = (id, label) => {
+    const b = el("button", {type: "button", textContent: label + " (" + count(id) + ")"});
+    b.setAttribute("aria-pressed", current === id);
+    b.onclick = () => show(id);
+    return b;
+  };
+  $("switch").hidden = lib.playlists.length < 2;
+  // Rebuilt only when something changed, so clicks and focus survive a running import.
+  const signature = JSON.stringify([current, count(""), lib.playlists.map(p => [p.id, p.title, count(p.id)])]);
+  if (signature === $("switch").dataset.signature) return;
+  $("switch").dataset.signature = signature;
+  $("switch").replaceChildren(tab("", "All playlists"), ...lib.playlists.map(p => tab(p.id, p.title)));
+}
+function age(v) {
+  if (!v.published) return "Date unknown";
+  const d = new Date(v.published + "T00:00:00").toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric"});
+  const m = v.months_old;
+  return d + (m < 1 ? " (this month)" : m < 12 ? " (" + m + " mo ago)" : " (" + Math.floor(m / 12) + " yr ago)");
+}
+
+const clock = s => (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s % 3600 / 60)).padStart(2, "0") : Math.floor(s / 60)) + ":" + String(s % 60).padStart(2, "0");
+const LONG = 3600;  // Longer videos are summarized in 30-minute parts.
+function summaryBox(v, s, act) {
+  const points = list => el("ul", {className: "points"}, ...list.map(p => el("li", null, link(v.url + "&t=" + seconds(p.at) + "s", p.at), el("span", {textContent: p.text}))));
+  const watch = s.watch && el("p", null, el("span", {className: "verdict", textContent: "Watch it?"}), " " + s.watch + (s.parts ? " (Judged from the first part.)" : ""));
+  const running = job.running && job.id === v.id;
+  const button = (mode, text) => {
+    const b = el("button", {className: "btn", textContent: running ? "Summarizing…" : text, disabled: running});
+    b.dataset.key = mode;
+    b.onclick = () => act(mode);
+    return b;
+  };
+  const body = s.parts
+    ? [watch, ...s.parts.map(x => el("section", {className: "part"}, el("h4", {textContent: clock(x.start) + " to " + clock(x.end)}), el("p", {textContent: x.about}), points(x.points))),
+       s.parts.length < s.parts_total && button("next", "Summarize part " + (s.parts.length + 1) + " of " + s.parts_total)]
+    : [el("p", {textContent: s.about}), points(s.points), watch, v.duration > LONG && button("redo", "Redo in 30-minute parts")];
+  return el("div", {className: "sum"}, ...body.filter(Boolean),
+    s.tokens && el("div", {className: "cost", textContent: "Used about " + s.tokens.toLocaleString("en-US") + " tokens. Saved, so opening it again is free."}));
+}
+
+function card(v) {
+  const box = el("article");
+  const state = {open: false, note: ""};
+  // Built once, so redraws during a summary do not reload the image.
+  const img = el("img", {src: "https://i.ytimg.com/vi/" + encodeURIComponent(v.id) + "/mqdefault.jpg", alt: "", loading: "lazy"});
+  img.onerror = () => img.style.visibility = "hidden";
+  const thumb = el("a", {href: v.url, target: "_blank", rel: "noopener noreferrer", className: "thumb", title: "Watch on YouTube", tabIndex: -1},
+    img, v.duration && el("span", {className: "length", textContent: length(v.duration)}));
+  function draw() {
+    const focused = box.contains(document.activeElement) && document.activeElement.dataset.key;
+    const seen = watched.has(v.id);
+    box.classList.toggle("seen", seen);
+    const actions = el("div", {className: "actions"});
+    if (!v.music && v.available) {
+      const running = job.running && job.id === v.id;
+      const btn = el("button", {className: "btn" + (v.summary ? "" : " primary"), textContent: v.summary ? (state.open ? "Hide summary" : "Show summary") : running ? "Summarizing…" : "Summarize", disabled: running && !v.summary});
+      btn.dataset.key = "sum";
+      btn.onclick = () => v.summary ? (state.open = !state.open, draw()) : start(v, state, draw);
+      actions.append(btn);
+    }
+    if (v.available) {
+      actions.append(link(v.url, "Watch on YouTube"));
+      const mark = el("button", {className: "plain", textContent: seen ? "✓ Watched" : "Mark as watched"});
+      mark.setAttribute("aria-pressed", seen);
+      mark.dataset.key = "seen";
+      mark.onclick = () => {
+        seen ? watched.delete(v.id) : watched.add(v.id);
+        try { localStorage.setItem("watched", JSON.stringify([...watched])); } catch (e) {}
+        draw(); ledger(); nav();
+        if ($("filter").value === "unwatched") list();
+      };
+      actions.append(mark);
+      // Category picker: moving is remembered when the playlist is loaded again.
+      const names = lib.categories.map(c => c.name).filter(n => n !== "Unsorted" && n !== "Unavailable");
+      const pickCat = el("select", {className: "move", ariaLabel: "Move " + v.title + " to another category"},
+        el("option", {textContent: "Move to…", value: ""}), ...names.filter(n => n !== categoryOf(v.id)).map(n => el("option", {textContent: n, value: n})));
+      pickCat.onchange = async () => {
+        if (!pickCat.value) return;
+        const error = await change("/move", {video: v.id, category: pickCat.value});
+        if (error) { state.note = error; draw(); }
+      };
+      actions.append(pickCat);
+    }
+    box.replaceChildren(el("div", {className: "row"}, thumb, el("div", {className: "info"},
+      el("h3", null, link(v.url, v.title)),
+      el("div", {className: "meta"},
+        v.channel && el("span", {textContent: v.channel}),
+        el("span", {textContent: age(v)}),
+        v.copies > 1 && el("span", {textContent: "In playlist " + v.copies + " times"}),
+        v.stale && el("span", {className: "old", textContent: "May be outdated"})),
+      actions)));
+    if (state.note) box.append(el("p", {className: "note", textContent: state.note}));
+    if (state.open && v.summary) box.append(summaryBox(v, v.summary, mode => start(v, state, draw, mode)));
+    if (focused) box.querySelector('[data-key="' + focused + '"]')?.focus();
+  }
+  draw();
+  return {box, state, draw, v};
+}
+const categoryOf = id => lib.categories.find(c => c.videos.some(v => v.id === id))?.name;
+// Adding a playlist: list it, read dates, then sort. Summaries keep working meanwhile.
+let imp = {running: false}, importTimer = null, opening = false;
+function importStatus() {
+  const waiting = lib.categories.find(c => c.name === "Unsorted")?.videos.length || 0;
+  const parts = [];
+  if (imp.running) {
+    const dates = imp.stage === "details" && imp.total;
+    const text = imp.stage === "listing" ? "Reading the playlist…"
+      : (dates ? "Getting dates: " + imp.done + " of " + imp.total + ". " : "")
+        + (imp.sorted ? imp.sorted + " sorted so far" + (imp.sorting || !dates ? ", sorting more…" : ".") : imp.sorting || !dates ? "Claude is sorting the first videos…" : "Videos are listed below; sorting starts shortly.");
+    const bar = el("progress", {max: imp.total || 1});
+    if (dates) bar.value = imp.done;
+    parts.push(el("p", {textContent: text}), bar);
+  } else {
+    if (imp.error) parts.push(el("p", {className: "note", textContent: imp.error}));
+    else if (imp.message) parts.push(el("p", {textContent: imp.message}));
+    if (waiting) {
+      const b = el("button", {className: "btn", type: "button", textContent: "Sort " + waiting + " unsorted video" + (waiting > 1 ? "s" : "")});
+      b.onclick = () => startImport("/sort", {});
+      parts.push(b);
+    }
+  }
+  $("importbox").replaceChildren(...parts);
+  $("addbtn").disabled = imp.running;
+}
+async function startImport(path, body) {
+  try {
+    const r = await fetch(path, {method: "POST", headers: {"X-Playlist": "1", "Content-Type": "application/json"}, body: JSON.stringify(body)});
+    if (!r.ok) { imp = {running: false, error: (await r.json()).error}; importStatus(); if (r.status !== 409) return; }
+    else { $("url").value = ""; opening = path === "/add"; }
+  } catch (e) { imp = {running: false, error: "The app is not reachable. Start it again, then retry."}; return importStatus(); }
+  pollImport();
+}
+async function pollImport() {
+  clearTimeout(importTimer);
+  const before = imp;
+  try {
+    imp = await (await fetch("/import")).json();
+    // Show videos as soon as they are listed, and again when everything is done.
+    if (before.running && (!imp.running || ["stage", "done", "sorted"].some(k => before[k] !== imp[k]))) await refresh();
+    // Jump to the playlist that was just pasted, as soon as it is listed.
+    if (opening && lib.playlists.some(p => p.id === imp.playlist)) { opening = false; show(imp.playlist); }
+  } catch (e) { importTimer = setTimeout(pollImport, 3000); return; }
+  importStatus();
+  if (imp.running) importTimer = setTimeout(pollImport, 1000);
+}
+$("add").onsubmit = e => { e.preventDefault(); startImport("/add", {url: $("url").value}); };
+async function change(path, body) {
+  try {
+    const r = await fetch(path, {method: "POST", headers: {"X-Playlist": "1", "Content-Type": "application/json"}, body: JSON.stringify(body)});
+    if (!r.ok) return (await r.json()).error;
+    await refresh();
+  } catch (e) { return "The app is not reachable. Start it again, then retry."; }
+}
+async function refresh() {
+  const r = await fetch("/library"), data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  lib = data;
+  lib.categories.forEach(c => { if (!hues.has(c.name)) hues.set(c.name, HUES[hues.size % HUES.length]); });
+  if (current && !lib.playlists.some(p => p.id === current)) current = "";
+  const videos = new Map(lib.categories.flatMap(c => c.videos).map(v => [v.id, v]));
+  cards.forEach((c, id) => {
+    if (!videos.has(id)) return cards.delete(id);
+    Object.assign(c.v, videos.get(id));
+    videos.set(id, c.v);
+  });
+  lib.categories.forEach(c => c.videos = c.videos.map(v => videos.get(v.id)));
+  cards.forEach(c => c.draw());
+  if (chosen && !categories().some(c => c.name === chosen)) chosen = null;
+  switcher(); ledger(); nav(); list(); manage(); if (!imp.running) importStatus();
+}
+function manage() {
+  $("manage").hidden = !lib.playlists.length;
+  $("playlists").replaceChildren(...lib.playlists.map(p => {
+    const b = el("button", {className: "plain", textContent: "Remove"});
+    b.onclick = async () => {
+      if (b.textContent === "Remove") { b.textContent = "Confirm remove"; return; }
+      const error = await change("/remove", {playlist: p.id});
+      $("managenote").textContent = error || "Removed. Summaries are kept if you add it again.";
+      $("managenote").hidden = false;
+    };
+    return el("div", {className: "playlist"}, el("span", {textContent: p.title}), b);
+  }));
+}
+function cardFor(v) {
+  if (!cards.has(v.id)) cards.set(v.id, card(v));
+  return cards.get(v.id);
+}
+
+async function start(v, state, draw, mode) {
+  state.note = "";
+  if (job.running) { state.note = "Wait for “" + job.title + "” to finish first."; return draw(); }
+  job = {running: true, id: v.id, title: v.title, stage: "captions", stage_elapsed: 0, elapsed: 0};
+  draw(); progress();
+  try {
+    const r = await fetch("/summarize/" + v.id + (mode ? "/" + mode : ""), {method: "POST", headers: {"X-Playlist": "1"}});
+    const data = await r.json();
+    if (data.summary) { job = {running: false}; v.summary = data.summary; state.open = true; progress(); return draw(); }
+    if (!r.ok) { state.note = data.error; job = {running: false}; draw(); }
+  } catch (e) {
+    state.note = "The app is not reachable. Start it again, then retry.";
+    job = {running: false};
+    draw();
+  }
+  poll();
+}
+async function poll() {
+  clearTimeout(timer);
+  let next;
+  try { next = await (await fetch("/job")).json(); }
+  catch (e) { timer = setTimeout(poll, 3000); return; }
+  const finished = job.running && !next.running && next.id === job.id;
+  job = next;
+  const c = cards.get(job.id);
+  if (finished && c) {
+    if (job.summary) { c.v.summary = job.summary; c.state.open = true; c.state.note = ""; }
+    else c.state.note = job.error || "Could not summarize. Try again.";
+  }
+  if (c) c.draw();
+  if (!job.running) cards.forEach(x => { if (x.state.note.startsWith("Wait for")) { x.state.note = ""; x.draw(); } });
+  progress();
+  if (job.running) timer = setTimeout(poll, 1000);
+}
+function progress() {
+  $("status").hidden = !job.running;
+  if (!job.running) return;
+  // An estimate: Claude does not report how far along it is.
+  const reading = job.stage === "claude";
+  const pct = reading ? 20 + 75 * (1 - Math.exp(-job.stage_elapsed / (job.estimate || 30))) : Math.min(18, 2 + job.stage_elapsed * 2);
+  $("bar").value = pct;
+  $("stage").textContent = (reading ? "Step 2 of 2, Claude is reading" : "Step 1 of 2, getting captions") + " (" + (job.elapsed || 0) + "s): " + job.title;
+}
+
+function pick(name) {
+  chosen = chosen === name ? null : name;
+  ledger(); nav(); list();
+}
+function ledger() {
+  const videos = everything(), left = unwatched(videos);
+  $("headline").textContent = videos.length ? hours(total(left)) + " left to watch" : "No videos yet";
+  $("info").textContent = videos.length
+    ? left.length + " videos from " + lib.playlists.filter(p => !current || p.id === current).map(p => p.title).join(", ") + ". Select a colour to see that category."
+    : "Paste a playlist link below. Its videos are sorted into categories for you.";
+  $("ledger").hidden = !videos.length;
+  $("ledger").replaceChildren(...categories().map(c => {
+    const s = total(unwatched(c.videos));
+    if (!s) return null;
+    const b = hued(el("button", {title: c.name + ": " + hours(s), className: chosen && chosen !== c.name ? "faded" : ""}), c.name);
+    b.style.flex = s + " 1 0";
+    b.setAttribute("aria-label", b.title);
+    b.onclick = () => pick(c.name);
+    return b;
+  }).filter(Boolean));
+}
+function nav() {
+  const row = (name, label, videos) => {
+    const b = el("button", null, el("span", {className: name ? "dot" : ""}), el("span", {textContent: label}), el("span", {className: "num", textContent: videos.length}));
+    if (name) hued(b, name);
+    b.title = hours(total(unwatched(videos))) + " left";
+    b.setAttribute("aria-pressed", chosen === name);
+    b.onclick = () => { chosen = null; if (name) pick(name); else { ledger(); nav(); list(); } };
+    return b;
+  };
+  $("nav").replaceChildren(row(null, "Everything", everything()), ...categories().map(c => row(c.name, c.name, c.videos)));
+}
+function list() {
+  const q = $("q").value.trim().toLowerCase(), order = $("sort").value, filter = $("filter").value;
+  const sorters = {
+    new: (a, b) => (b.published || "").localeCompare(a.published || ""),
+    short: (a, b) => (a.duration || 1e9) - (b.duration || 1e9),
+    long: (a, b) => (b.duration || 0) - (a.duration || 0),
+  };
+  const parts = categories().filter(c => chosen === null || c.name === chosen).flatMap(c => {
+    const hits = c.videos.filter(v =>
+      (!q || (v.title + " " + (v.channel || "")).toLowerCase().includes(q)) &&
+      (filter !== "unwatched" || !watched.has(v.id)) &&
+      (filter !== "summarized" || v.summary)).sort(sorters[order]);
+    if (!hits.length) return [];
+    const limit = shown.get(c.name) || PAGE_SIZE;
+    const more = hits.length > limit && el("button", {className: "btn more", textContent: "Show " + Math.min(PAGE_SIZE, hits.length - limit) + " more of " + c.name});
+    if (more) more.onclick = () => { shown.set(c.name, limit + PAGE_SIZE); list(); };
+    return [
+      el("h2", null, hued(el("span", {className: "dot"}), c.name), el("span", {textContent: c.name})),
+      el("div", {className: "group"}, ...hits.slice(0, limit).map(v => cardFor(v).box)),
+      more,
+    ].filter(Boolean);
+  });
+  if (!parts.length && everything().length) parts.push(el("div", {className: "empty", textContent: "No videos match. Clear the search or choose “All videos”."}));
+  $("list").replaceChildren(...parts);
+}
+
+refresh().then(poll).then(pollImport).catch(e => {
+  $("headline").textContent = "Could not load the library";
+  $("info").textContent = e.message;
+});
+$("q").oninput = list;
+$("sort").onchange = list;
+$("filter").onchange = list;
+</script>
+</body>
+</html>

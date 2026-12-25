@@ -1,0 +1,24 @@
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.9", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+      - name: Page script parses
+        run: |
+          python -c "import re,pathlib;print(re.search(r'<script>(.*)</script>',pathlib.Path('assets/index.html').read_text(),re.S)[1])" > page.js
+          node --check page.js
+      - name: Small load test
+        run: python tools/loadtest.py 100

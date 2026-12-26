@@ -49,7 +49,7 @@ nav{display:flex;flex-direction:column;gap:2px}
 details{margin-top:16px;padding:0 10px;font-size:13px;color:var(--dim)}
 summary{cursor:pointer}
 .playlist{display:flex;justify-content:space-between;gap:10px;margin-top:10px;color:var(--ink)}
-.move{border:0;background:none;color:var(--dim);font-size:13px;width:104px;cursor:pointer}
+.move{border:0;background:none;color:var(--dim);font-size:13px;width:88px;cursor:pointer}
 nav button{display:grid;grid-template-columns:12px 1fr auto;gap:10px;align-items:center;text-align:left;border:0;background:none;border-radius:8px;padding:8px 10px;font-size:14px;line-height:1.3}
 nav button:hover{background:var(--surface)}
 nav button[aria-pressed=true]{background:var(--surface);font-weight:600}
@@ -74,7 +74,7 @@ h3{font-size:16px;line-height:1.35;margin:0 0 2px;font-weight:600}
 h3 a{color:var(--ink)}
 .meta{display:flex;flex-wrap:wrap;column-gap:14px;color:var(--dim);font-size:13px}
 .old{background:var(--oldbg);color:var(--old);border-radius:4px;padding:0 6px}
-.actions{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:10px;font-size:13px}
+.actions{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px;font-size:13px}
 .btn{border:1px solid var(--line);background:none;border-radius:8px;padding:5px 14px;font-size:13px}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
@@ -152,8 +152,7 @@ progress{width:100%;height:6px;accent-color:var(--accent)}
       </select>
     </div>
     <div class="export">
-      <button class="btn" type="button" id="tonotion">Copy for Notion</button>
-      <button class="btn" type="button" id="todocs">Copy for Google Docs</button>
+      <button class="btn" type="button" id="copyall" hidden></button>
       <span id="copied" role="status"></span>
     </div>
     <div id="list"></div>
@@ -281,8 +280,9 @@ function card(v) {
         if (error) { state.note = error; draw(); }
       };
       actions.append(pickCat);
-      const copy = el("button", {className: "plain", type: "button", textContent: "Copy notes", title: "Copy this video, its summary and links"});
-      copy.onclick = async () => { copy.textContent = await copyRich(videoNotes(v, "h2")) ? "Copied" : "Could not copy"; };
+      const copy = el("button", {className: "plain", type: "button", textContent: "Copy to Notion/Docs", title: "Copy this video's link, summary and links"});
+      copy.dataset.key = "copy";
+      copy.onclick = async () => { state.copied = await copyRich(videoNotes(v, "h2")); draw(); };
       actions.append(copy);
     }
     box.replaceChildren(el("div", {className: "row"}, thumb, el("div", {className: "info"},
@@ -294,6 +294,8 @@ function card(v) {
         v.stale && el("span", {className: "old", textContent: "May be outdated"})),
       actions)));
     if (state.note) box.append(el("p", {className: "note", textContent: state.note}));
+    if (state.copied !== undefined) box.append(el("p", {className: "cost", role: "status"},
+      ...pasteHint(state.copied, v.summary ? "this video" : "this video (no summary yet)")));
     if (state.open && v.summary) box.append(summaryBox(v, v.summary, mode => start(v, state, draw, mode)));
     if (focused) box.querySelector('[data-key="' + focused + '"]')?.focus();
   }
@@ -445,11 +447,27 @@ function videoNotes(v, level) {
     v.links.length && el("p", {textContent: "Links from the description (not checked):"}),
     v.links.length && el("ul", null, ...v.links.map(u => el("li", null, link(u, u))))].filter(Boolean);
 }
+function matches(v) {
+  const q = $("q").value.trim().toLowerCase(), filter = $("filter").value;
+  return (!q || (v.title + " " + (v.channel || "")).toLowerCase().includes(q)) &&
+    (filter !== "unwatched" || !watched.has(v.id)) &&
+    (filter !== "summarized" || Boolean(v.summary));
+}
+const shownVideos = () => categories().filter(c => !chosen || c.name === chosen).flatMap(c => c.videos).filter(v => v.available && matches(v));
+const pasteHint = (ok, what) => ok
+  ? ["Copied " + what + ". Open a ", link("https://notion.new", "new Notion page"), " or ", link("https://docs.new", "Google Doc"), " and paste."]
+  : ["Your browser blocked copying. Try Chrome or Safari."];
+function copyLabel() {
+  const n = shownVideos().length;
+  const text = "Copy all " + n + " video" + (n === 1 ? "" : "s") + " to Notion/Docs";
+  $("copyall").hidden = !n;
+  if ($("copyall").textContent !== text) { $("copyall").textContent = text; $("copied").textContent = ""; }
+}
 // Playlist, then category, then video: whatever the page is currently showing.
 function workbook() {
   return lib.playlists.filter(p => !current || p.id === current).flatMap(p => {
     const groups = categories().filter(c => c.name !== "Unavailable" && (!chosen || c.name === chosen))
-      .map(c => ({name: c.name, videos: c.videos.filter(v => v.available && v.playlists.includes(p.id))}))
+      .map(c => ({name: c.name, videos: c.videos.filter(v => v.available && v.playlists.includes(p.id) && matches(v))}))
       .filter(c => c.videos.length);
     if (!groups.length) return [];
     return [el("h1", {textContent: p.title}), ...groups.flatMap(c =>
@@ -468,14 +486,10 @@ async function copyRich(nodes) {
     return true;
   } catch (e) { return false; }
 }
-async function exportTo(name, url) {
-  const nodes = workbook(), videos = nodes.filter(n => n.tagName === "H3").length;
-  if (!videos) { $("copied").textContent = "Nothing to copy yet."; return; }
-  if (await copyRich(nodes)) $("copied").replaceChildren("Copied " + videos + " video" + (videos > 1 ? "s" : "") + ". ", link(url, "Open a new " + name), " and paste.");
-  else $("copied").textContent = "Your browser blocked copying. Try Chrome or Safari.";
-}
-$("tonotion").onclick = () => exportTo("Notion page", "https://notion.new");
-$("todocs").onclick = () => exportTo("Google Doc", "https://docs.new");
+$("copyall").onclick = async () => {
+  const n = shownVideos().length;
+  $("copied").replaceChildren(...pasteHint(await copyRich(workbook()), n + " video" + (n === 1 ? "" : "s")));
+};
 
 function pick(name) {
   chosen = chosen === name ? null : name;
@@ -512,17 +526,15 @@ function nav() {
   $("nav").replaceChildren(row(null, "Everything", everything()), ...categories().map(c => row(c.name, c.name, c.videos)));
 }
 function list() {
-  const q = $("q").value.trim().toLowerCase(), order = $("sort").value, filter = $("filter").value;
+  const order = $("sort").value;
+  copyLabel();
   const sorters = {
     new: (a, b) => (b.published || "").localeCompare(a.published || ""),
     short: (a, b) => (a.duration || 1e9) - (b.duration || 1e9),
     long: (a, b) => (b.duration || 0) - (a.duration || 0),
   };
   const parts = categories().filter(c => chosen === null || c.name === chosen).flatMap(c => {
-    const hits = c.videos.filter(v =>
-      (!q || (v.title + " " + (v.channel || "")).toLowerCase().includes(q)) &&
-      (filter !== "unwatched" || !watched.has(v.id)) &&
-      (filter !== "summarized" || v.summary)).sort(sorters[order]);
+    const hits = c.videos.filter(matches).sort(sorters[order]);
     if (!hits.length) return [];
     const limit = shown.get(c.name) || PAGE_SIZE;
     const more = hits.length > limit && el("button", {className: "btn more", textContent: "Show " + Math.min(PAGE_SIZE, hits.length - limit) + " more of " + c.name});

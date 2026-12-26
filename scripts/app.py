@@ -87,8 +87,16 @@ def run_import(url):
         IMPORT["stage"] = "sorting"
         sort_error = None  # one more try for whatever is left
         sort()
+        split, split_error = 0, None
+        if not sort_error:
+            IMPORT["stage"] = "splitting"
+            try:
+                split = playlist.split_categories()
+            except playlist.Fail as e:
+                split_error = str(e)
         message = (f"Added “{report['title']}”: {report['unique_videos']} videos, {report['hours']} hours."
-                   if report else f"Sorted {sorted_now} videos.")
+                   if report else f"Sorted {sorted_now} videos." if sorted_now or not split
+                   else f"Grouped {split} videos into sub-categories.")
         if report and report.get("blocked"):
             message += (f" YouTube started blocking requests, so {report['details_failed']} dates are missing."
                         " Add the link again in an hour or so; only those are fetched.")
@@ -96,6 +104,8 @@ def run_import(url):
             message += f" {report['details_failed']} dates could not be read; add the link again to retry."
         if sort_error:
             error = f"Could not sort every video. {sort_error}"
+        elif split_error:
+            error = f"Could not split the long categories. {split_error}"
     except playlist.Fail as e:
         error = str(e)
     except Exception as e:

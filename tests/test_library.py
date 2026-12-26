@@ -355,6 +355,60 @@ class Sorting(Base):
         self.assertEqual(sizes, [60, 60, 60, 50])
 
 
+class SubCategories(Base):
+    ROWS = [{"id": f"v{n:010d}", "title": f"Video {n}", "duration": 60} for n in range(160)]
+
+    def setUp(self):
+        super().setUp()
+        self.add(self.ROWS)
+        self.prompts = []
+
+        def fill(db):
+            for n, v in enumerate(db["videos"].values()):
+                v["category"] = "Trading" if n < 140 else "Cooking"
+
+        playlist.update(fill)
+
+        def claude(prompt, **kwargs):
+            self.prompts.append(prompt)
+            size = prompt.split("<videos>\n")[1].split("\n</videos>")[0].count("\n") + 1
+            return json.dumps({"subs": {str(n): "Options" for n in range(1, size + 1)}}), 1
+
+        self.patch(playlist, "ask_claude", claude)
+
+    def subs(self, category):
+        return [v["sub"] for c in playlist.view()["categories"] if c["name"] == category for v in c["videos"]]
+
+    def test_only_long_categories_are_split_and_names_are_reused(self):
+        self.assertEqual(playlist.split_categories(), 140)
+        self.assertEqual(self.subs("Trading"), ["Options"] * 140)
+        self.assertEqual(self.subs("Cooking"), [None] * 20)
+        self.assertEqual(len(self.prompts), 3)  # 60, 60 and 20
+        self.assertIn("Existing sub-categories: Options", self.prompts[1])
+        self.assertEqual(playlist.split_categories(), 0)
+        self.assertEqual(len(self.prompts), 3)
+
+    def test_moving_a_video_drops_its_sub_category(self):
+        playlist.split_categories()
+        playlist.move(self.ROWS[0]["id"], "Cooking")
+        self.assertEqual(self.subs("Cooking"), [None] * 21)
+
+    def test_bad_replies_stop_instead_of_looping(self):
+        for reply in ("no", "{}", '{"subs": []}', '{"subs": {"999": "x"}}'):
+            self.prompts = []
+            self.patch(playlist, "ask_claude", lambda prompt, **kwargs: self.prompts.append(prompt) or (reply, 1))
+            with self.subTest(reply), self.assertRaises(playlist.Fail):
+                playlist.split_categories()
+            self.assertEqual(len(self.prompts), 1)
+
+    def test_sorting_from_the_page_also_splits(self):
+        app.IMPORT.clear()
+        app.IMPORT["running"] = True
+        app.run_import(None)
+        self.assertIsNone(app.IMPORT["error"])
+        self.assertIn("Grouped 140 videos into sub-categories", app.IMPORT["message"])
+
+
 class LargePlaylists(Base):
     ROWS = [{"id": f"v{n:010d}", "title": f"Video {n}", "duration": 60} for n in range(177)]
 
@@ -372,9 +426,12 @@ class LargePlaylists(Base):
 
         def claude(prompt, **kwargs):
             size = prompt.split("<videos>\n")[1].split("\n</videos>")[0].count("\n") + 1
+            numbers = [str(n) for n in range(1, size + 1)]
+            if '"subs"' in prompt:
+                return json.dumps({"subs": dict.fromkeys(numbers, "Agents")}), 1
             calls.append(app.IMPORT.get("done"))
             first_sort.set()
-            return json.dumps({"categories": {str(n): "AI" for n in range(1, size + 1)}}), 1
+            return json.dumps({"categories": dict.fromkeys(numbers, "AI")}), 1
 
         self.patch(playlist, "details", details)
         self.patch(playlist, "ask_claude", claude)

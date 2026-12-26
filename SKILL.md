@@ -24,6 +24,7 @@ yt-dlp is needed. If it is missing, the script downloads the official release in
    - Music: group by genre or mood, judged from title, channel and description.
    - Over 100 videos: sort one batch, save it, then run `pending` again. Keep the same category names.
 4. `playlist.py categorize <file>`. Repeat until none are left.
+   Then `playlist.py split` groups categories with more than 24 videos into sub-categories.
 5. Start the app (below). Report video count, hours, categories, and how many dates could not be read.
 
 Do not summarize videos up front. Summaries happen when the user clicks. Keep token use low: do not read `library.json` or full descriptions into the conversation.

@@ -42,6 +42,8 @@ h1{font-size:clamp(30px,5vw,46px);line-height:1.1;margin:0;font-weight:700;lette
 .switch{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
 .switch button{border:1px solid var(--line);background:none;border-radius:999px;padding:5px 14px;font-size:14px}
 .switch button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
+.subs{margin:0 0 10px}
+.split{margin:0 0 10px}
 
 .layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:32px;margin-top:32px;align-items:start}
 aside{position:sticky;top:16px;min-width:0}
@@ -165,7 +167,8 @@ const PAGE_SIZE = 12;
 // Category colours, assigned in the order categories arrive.
 const HUES = ["#3d63dd","#d9480f","#0f8a74","#a43fb0","#b7791f","#d6336c","#3f8f2f","#5b6b8c","#0b7fab","#7a52c7"];
 let lib = {categories: [], playlists: []}, chosen = null, job = {running: false}, timer = null;
-const cards = new Map(), shown = new Map(), hues = new Map();
+const cards = new Map(), shown = new Map(), hues = new Map(), subs = new Map();
+const SPLIT_OVER = 24;  // Categories longer than this can be split into sub-categories.
 const $ = id => document.getElementById(id);
 let watched = new Set();
 try { watched = new Set(JSON.parse(localStorage.getItem("watched") || "[]")); } catch (e) {}
@@ -311,6 +314,7 @@ function importStatus() {
   if (imp.running) {
     const dates = imp.stage === "details" && imp.total;
     const text = imp.stage === "installing" ? "Getting yt-dlp, about 40 MB. This happens once…"
+      : imp.stage === "splitting" ? "Grouping long categories into sub-categories…"
       : imp.stage === "listing" ? "Reading the playlist…"
       : (dates ? "Getting dates: " + imp.done + " of " + imp.total + ". " : "")
         + (imp.sorted ? imp.sorted + " sorted so far" + (imp.sorting || !dates ? ", sorting more…" : ".") : imp.sorting || !dates ? "Claude is sorting the first videos…" : "Videos are listed below; sorting starts shortly.");
@@ -454,7 +458,14 @@ function matches(v) {
     (filter !== "unwatched" || !watched.has(v.id)) &&
     (filter !== "summarized" || Boolean(v.summary));
 }
-const shownVideos = () => categories().filter(c => !chosen || c.name === chosen).flatMap(c => c.videos).filter(v => v.available && matches(v));
+// A category's matching videos, narrowed to the picked sub-category.
+function section(c) {
+  const all = c.videos.filter(matches), counts = new Map();
+  all.forEach(v => v.sub && counts.set(v.sub, (counts.get(v.sub) || 0) + 1));
+  const sub = counts.has(subs.get(c.name)) ? subs.get(c.name) : "";
+  return {all, counts, sub, hits: sub ? all.filter(v => v.sub === sub) : all};
+}
+const shownVideos = () => categories().filter(c => !chosen || c.name === chosen).flatMap(c => section(c).hits).filter(v => v.available);
 const pasteHint = (ok, what) => ok
   ? ["Copied " + what + ". Open a ", link("https://notion.new", "new Notion page"), " or ", link("https://docs.new", "Google Doc"), " and paste."]
   : ["Your browser blocked copying. Try Chrome or Safari."];
@@ -468,7 +479,10 @@ function copyLabel() {
 function workbook() {
   return lib.playlists.filter(p => !current || p.id === current).flatMap(p => {
     const groups = categories().filter(c => c.name !== "Unavailable" && (!chosen || c.name === chosen))
-      .map(c => ({name: c.name, videos: c.videos.filter(v => v.available && v.playlists.includes(p.id) && matches(v))}))
+      .map(c => {
+        const {sub, hits} = section(c);
+        return {name: sub ? c.name + ": " + sub : c.name, videos: hits.filter(v => v.available && v.playlists.includes(p.id))};
+      })
       .filter(c => c.videos.length);
     if (!groups.length) return [];
     return [el("h1", {textContent: p.title}), ...groups.flatMap(c =>
@@ -526,8 +540,34 @@ function nav() {
   };
   $("nav").replaceChildren(row(null, "Everything", everything()), ...categories().map(c => row(c.name, c.name, c.videos)));
 }
+// Sub-category filters for a long category, or the button that creates them.
+function filters(c, {all, counts, sub}) {
+  if (counts.size > 1) {
+    const chip = (value, label, n) => {
+      const b = el("button", {type: "button", textContent: label + " (" + n + ")"});
+      b.setAttribute("aria-pressed", sub === value);
+      b.dataset.chip = c.name + "/" + value;
+      b.onclick = () => { subs.set(c.name, value); list(); };
+      return b;
+    };
+    const order = [...counts].sort((a, b) => (a[0] === "General") - (b[0] === "General") || b[1] - a[1]);
+    const row = el("div", {className: "switch subs"}, chip("", "All", all.length), ...order.map(([name, n]) => chip(name, name, n)));
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Sub-categories of " + c.name);
+    return row;
+  }
+  const whole = lib.categories.find(x => x.name === c.name).videos;
+  if (c.name === "Unsorted" || c.name === "Unavailable" || whole.length <= SPLIT_OVER || whole.some(v => v.sub)) return null;
+  const b = el("button", {className: "btn split", type: "button", disabled: imp.running,
+    textContent: imp.running && imp.stage === "splitting" ? "Splitting…" : "Split into sub-categories"});
+  b.onclick = () => { b.disabled = true; b.textContent = "Splitting…"; startImport("/sort", {}); };
+  return b;
+}
 function list() {
   const order = $("sort").value;
+  const focused = document.activeElement?.dataset.chip;
+  // Redrawing moves the cards, so the page is briefly short and the browser drops the reading position.
+  const y = scrollY;
   copyLabel();
   const sorters = {
     new: (a, b) => (b.published || "").localeCompare(a.published || ""),
@@ -535,19 +575,22 @@ function list() {
     long: (a, b) => (b.duration || 0) - (a.duration || 0),
   };
   const parts = categories().filter(c => chosen === null || c.name === chosen).flatMap(c => {
-    const hits = c.videos.filter(matches).sort(sorters[order]);
+    const part = section(c), hits = part.hits.sort(sorters[order]);
     if (!hits.length) return [];
-    const limit = shown.get(c.name) || PAGE_SIZE;
-    const more = hits.length > limit && el("button", {className: "btn more", textContent: "Show " + Math.min(PAGE_SIZE, hits.length - limit) + " more of " + c.name});
-    if (more) more.onclick = () => { shown.set(c.name, limit + PAGE_SIZE); list(); };
+    const key = c.name + "/" + part.sub, limit = shown.get(key) || PAGE_SIZE;
+    const more = hits.length > limit && el("button", {className: "btn more", textContent: "Show " + Math.min(PAGE_SIZE, hits.length - limit) + " more of " + (part.sub || c.name)});
+    if (more) more.onclick = () => { shown.set(key, limit + PAGE_SIZE); list(); };
     return [
       el("h2", null, hued(el("span", {className: "dot"}), c.name), el("span", {textContent: c.name})),
+      filters(c, part),
       el("div", {className: "group"}, ...hits.slice(0, limit).map(v => cardFor(v).box)),
       more,
     ].filter(Boolean);
   });
   if (!parts.length && everything().length) parts.push(el("div", {className: "empty", textContent: "No videos match. Clear the search or choose “All videos”."}));
   $("list").replaceChildren(...parts);
+  scrollTo(0, y);
+  if (focused) [...$("list").querySelectorAll("[data-chip]")].find(b => b.dataset.chip === focused)?.focus({preventScroll: true});
 }
 
 refresh().then(poll).then(pollImport).catch(e => {

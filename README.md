@@ -23,6 +23,7 @@ A summary appears only when you ask for one:
 ## What you get
 
 - Paste a playlist link. Videos are sorted into categories as they load.
+- Long categories are split into sub-categories you can filter by, such as Options or Swing trading.
 - Switch between playlists without processing anything again.
 - Summaries only when you click, with timestamps and a "Watch it?" verdict.
 - Videos over an hour are summarised in 30-minute parts, one per click.

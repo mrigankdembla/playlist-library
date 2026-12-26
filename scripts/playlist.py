@@ -6,9 +6,11 @@ Everything that comes from YouTube (titles, descriptions, captions) is untrusted
 """
 import argparse
 import fcntl
+import hashlib
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -90,13 +92,92 @@ def update(change):
     return db
 
 
+RELEASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
+INSTALL_LOCK = threading.Lock()
+
+
+def release_file():
+    """(file in yt-dlp's official release, program inside it) for this computer, or None."""
+    if sys.platform == "darwin":  # the unpacked build starts in a fraction of a second
+        return "yt-dlp_macos.zip", "yt-dlp_macos"
+    arch = {"x86_64": "", "amd64": "", "aarch64": "_aarch64", "arm64": "_aarch64"}.get(platform.machine().lower())
+    if sys.platform.startswith("linux") and arch is not None:
+        return f"yt-dlp_linux{arch}", f"yt-dlp_linux{arch}"
+    return None
+
+
+def own_ytdlp():
+    target = release_file()
+    return HOME / "yt-dlp" / target[1] if target else None
+
+
+def find_ytdlp():
+    """The user's own yt-dlp if there is one, else the copy this app installed."""
+    found = shutil.which("yt-dlp")
+    if found:
+        return found
+    own = own_ytdlp()
+    return str(own) if own and own.is_file() else None
+
+
+def download(name, path):
+    try:
+        r = subprocess.run(["curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "-o", str(path), RELEASE + name],
+                           capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        raise Fail("the download took too long")
+    if r.returncode:
+        raise Fail(f"the download failed: {r.stderr.strip()[-200:]}")
+
+
+def install_ytdlp():
+    """Put yt-dlp in the library folder. Nothing else on the computer is changed."""
+    target = release_file()
+    if not target:
+        raise Fail("there is no ready-made build for this computer")
+    name, program = target
+    HOME.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=HOME) as temp:
+        temp = Path(temp)
+        download(name, temp / name)
+        download("SHA2-256SUMS", temp / "sums")
+        wanted = next((line.split()[0] for line in (temp / "sums").read_text().splitlines()
+                       if line.split()[1:] == [name]), None)
+        if wanted != hashlib.sha256((temp / name).read_bytes()).hexdigest():
+            raise Fail("the file did not match its published checksum, so it was not installed")
+        new = temp / "new"
+        new.mkdir()
+        if name.endswith(".zip"):
+            if subprocess.run(["unzip", "-q", str(temp / name), "-d", str(new)], capture_output=True).returncode:
+                raise Fail("the file could not be unpacked")
+        else:
+            (temp / name).rename(new / program)
+        (new / program).chmod(0o755)
+        os.utime(new / program)  # its age decides when to refresh
+        folder = HOME / "yt-dlp"
+        if folder.exists():
+            folder.rename(temp / "old")
+        new.rename(folder)
+
+
 def need_ytdlp():
-    if not shutil.which("yt-dlp"):
-        raise Fail("yt-dlp is not installed. Run:  brew install yt-dlp")
+    """Install yt-dlp if it is missing, and refresh our own copy monthly, as YouTube keeps changing."""
+    with INSTALL_LOCK:
+        found, own = find_ytdlp(), own_ytdlp()
+        ours = bool(own) and found == str(own)
+        if found and not (ours and time.time() - own.stat().st_mtime > 30 * 86400):
+            return
+        print("Getting yt-dlp from its official GitHub release (about 40 MB)...", file=sys.stderr, flush=True)
+        try:
+            install_ytdlp()
+        except (Fail, OSError) as e:
+            if not found:
+                raise Fail(f"Could not install yt-dlp: {e}.\nInstall it yourself: https://github.com/yt-dlp/yt-dlp#installation")
+            os.utime(own)  # keep using the old copy and try again next month
 
 
 def ytdlp(args, browser=None, timeout=600):
-    cmd = ["yt-dlp", "--no-warnings"]
+    cmd = [find_ytdlp() or "yt-dlp", "--no-warnings"]
     if browser:
         cmd += ["--cookies-from-browser", browser]
     return subprocess.run(cmd + args, capture_output=True, text=True, timeout=timeout)
@@ -178,6 +259,8 @@ def details(vid):
 
 def add(url, browser=None, workers=3, progress=lambda stage, done=0, total=0: None):
     """Load or refresh a playlist. Returns a short report."""
+    if not find_ytdlp():
+        progress("installing")
     need_ytdlp()
     progress("listing")
     pid = playlist_id(url)

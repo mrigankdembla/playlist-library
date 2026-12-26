@@ -252,9 +252,10 @@ def main(argv):
     """Start the app and open it in the browser. --no-open skips the browser."""
     address = f"http://127.0.0.1:{PORT}"
     show = "--no-open" not in argv
-    for tool, fix in (("yt-dlp", "brew install yt-dlp"), ("claude", "install Claude Code, then: claude auth login")):
-        if not shutil.which(os.environ.get("CLAUDE_BIN", tool) if tool == "claude" else tool):
-            print(f"Warning: {tool} was not found. Fix:  {fix}", file=sys.stderr)
+    if not shutil.which(os.environ.get("CLAUDE_BIN", "claude")):
+        print("Warning: claude was not found. Fix:  install Claude Code, then: claude auth login", file=sys.stderr)
+    if not playlist.find_ytdlp():
+        print("yt-dlp will be downloaded the first time you add a playlist.", file=sys.stderr)
     try:
         server = Server(("127.0.0.1", PORT), Handler)
     except OSError as e:

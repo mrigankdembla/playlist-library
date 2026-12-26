@@ -20,3 +20,8 @@ jobs:
         run: |
           python -c "import re,pathlib;print(re.search(r'<script>(.*)</script>',pathlib.Path('assets/index.html').read_text(),re.S)[1])" > page.js
           node --check page.js
+      - name: Real yt-dlp install
+        run: |
+          python -c "import sys,subprocess;sys.path.insert(0,'scripts');import playlist as p;p.install_ytdlp();subprocess.run([str(p.own_ytdlp()),'--version'],check=True)"
+        env:
+          PLAYLIST_LIBRARY: ${{ runner.temp }}/library

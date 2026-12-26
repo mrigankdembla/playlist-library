@@ -310,7 +310,8 @@ function importStatus() {
   const parts = [];
   if (imp.running) {
     const dates = imp.stage === "details" && imp.total;
-    const text = imp.stage === "listing" ? "Reading the playlist…"
+    const text = imp.stage === "installing" ? "Getting yt-dlp, about 40 MB. This happens once…"
+      : imp.stage === "listing" ? "Reading the playlist…"
       : (dates ? "Getting dates: " + imp.done + " of " + imp.total + ". " : "")
         + (imp.sorted ? imp.sorted + " sorted so far" + (imp.sorting || !dates ? ", sorting more…" : ".") : imp.sorting || !dates ? "Claude is sorting the first videos…" : "Videos are listed below; sorting starts shortly.");
     const bar = el("progress", {max: imp.total || 1});

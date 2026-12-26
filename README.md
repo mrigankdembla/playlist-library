@@ -36,8 +36,11 @@ A summary appears only when you ask for one:
 
 - macOS or Linux (Windows is not supported)
 - Python 3.9 or newer (no Python packages needed)
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp), kept up to date
 - Claude Code, signed in (`claude auth login`). Sorting and summaries use your own account.
+
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) reads YouTube. If you have it, the app uses yours. If not, it
+downloads the official release into `~/playlist_library/yt-dlp` the first time (about 40 MB, checked
+against the published checksum) and refreshes that copy monthly.
 
 ## Install
 
@@ -46,8 +49,10 @@ git clone https://github.com/mrigankdembla/playlist-library ~/.claude/skills/pla
 ```
 
 ```bash
-ln -s ~/.claude/skills/playlist-library/scripts/app.py ~/.local/bin/playlist-library
+mkdir -p ~/.local/bin && ln -s ~/.claude/skills/playlist-library/scripts/app.py ~/.local/bin/playlist-library
 ```
+
+If your shell cannot find `playlist-library`, run `python3 ~/.claude/skills/playlist-library/scripts/app.py`.
 
 Then run `playlist-library` (it opens http://127.0.0.1:8765), or in Claude Code type
 `/playlist-library <playlist link>`.

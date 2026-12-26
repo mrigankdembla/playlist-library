@@ -1,5 +1,6 @@
 """Tests with stand-ins for yt-dlp and Claude. No network, no tokens, no real library."""
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -66,6 +67,41 @@ class Base(unittest.TestCase):
 
     def categories(self):
         return {c["name"]: [v["id"] for v in c["videos"]] for c in playlist.view()["categories"]}
+
+
+class Installer(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        for name, value in (("HOME", self.home), ("release_file", lambda: ("tool", "tool"))):
+            p = mock.patch.object(playlist, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def release(self, checksum=None):
+        body = b"#!/bin/sh\n"
+
+        def fake(name, path):
+            digest = checksum or hashlib.sha256(body).hexdigest()
+            Path(path).write_bytes(body if name == "tool" else f"{digest}  tool\n".encode())
+
+        p = mock.patch.object(playlist, "download", fake)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_installs_into_the_library_folder(self):
+        self.release()
+        playlist.install_ytdlp()
+        self.assertTrue(os.access(self.home / "yt-dlp" / "tool", os.X_OK))
+        with mock.patch.object(playlist.shutil, "which", lambda name: None):
+            self.assertEqual(playlist.find_ytdlp(), str(self.home / "yt-dlp" / "tool"))
+
+    def test_a_wrong_checksum_installs_nothing(self):
+        self.release(checksum="0" * 64)
+        with self.assertRaises(playlist.Fail):
+            playlist.install_ytdlp()
+        self.assertFalse((self.home / "yt-dlp").exists())
 
 
 class References(unittest.TestCase):

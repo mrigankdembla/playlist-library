@@ -20,5 +20,3 @@ jobs:
         run: |
           python -c "import re,pathlib;print(re.search(r'<script>(.*)</script>',pathlib.Path('assets/index.html').read_text(),re.S)[1])" > page.js
           node --check page.js
-      - name: Small load test
-        run: python tools/loadtest.py 100

@@ -57,5 +57,5 @@ To summarize some videos before exporting: `playlist.py summarize <video_id>`.
 
 - Videos without captions cannot be summarized.
 - Videos over an hour are summarized in 30-minute parts, one per click (`playlist.py summarize <id>` gives part 1). Captions are cached in `~/playlist_library/captions`.
-- "May be outdated" is based on age only: 6 months for topics, 3 for stocks, never for music.
+- "May be outdated" shows only on videos in AI categories that are more than 6 months old.
 - A video removed from every playlist disappears from the app; its saved summary is kept.

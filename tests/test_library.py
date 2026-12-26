@@ -103,12 +103,18 @@ class Library(Base):
         self.assertEqual(self.videos()[A]["title"], "First")
         self.assertNotIn(B, self.videos())
 
-    def test_outdated_flag_depends_on_kind(self):
+    def test_outdated_flag_is_only_for_ai_categories(self):
+        self.add(published=days_ago(220))
+        for name, expected in (("AI agents and RAG", True), ("Large language models", True),
+                               ("Claude Code and AI coding", True), ("Linear algebra", False),
+                               ("Trading", False), ("Training and fitness", False)):
+            playlist.move(A, name)
+            self.assertEqual(self.videos()[A]["stale"], expected, name)
+
+    def test_recent_ai_video_is_not_flagged(self):
         self.add(published=days_ago(130))
+        playlist.move(A, "Generative AI")
         self.assertFalse(self.videos()[A]["stale"])
-        for kind, expected in (("stocks", True), ("topic", False), ("music", False)):
-            playlist.update(lambda db: db["playlists"][PID].update(kind=kind))
-            self.assertEqual(self.videos()[A]["stale"], expected, kind)
 
     def test_move_rejects_bad_input(self):
         self.add()

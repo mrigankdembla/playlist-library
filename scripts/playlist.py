@@ -25,8 +25,11 @@ HOME = Path(os.environ.get("PLAYLIST_LIBRARY", "~/playlist_library")).expanduser
 DB = HOME / "library.json"
 LOCK = threading.Lock()
 MODEL_LOCK = threading.Lock()  # one model call at a time; sorting and summaries queue
-# Months after which a video is flagged, by playlist kind (None = never).
-STALE_MONTHS = {"topic": 6, "stocks": 3, "music": None}
+KINDS = ("topic", "stocks", "music")
+# Only AI videos are flagged as outdated, judged by the category they are in.
+STALE_AFTER_MONTHS = 6
+AI_CATEGORY = re.compile(r"\b(AI|artificial intelligence|LLMs?|language models?|GPT|RAG|Claude|Gemini|"
+                         r"generative|neural networks?|machine learning|deep learning)\b", re.I)
 UNSORTED = "Unsorted"
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 UNAVAILABLE = "Unavailable"
@@ -245,7 +248,7 @@ def categorize(path):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     db = load()
     for pid, kind in data.get("kinds", {}).items():
-        if pid not in db["playlists"] or kind not in STALE_MONTHS:
+        if pid not in db["playlists"] or kind not in KINDS:
             raise Fail(f"Unknown playlist or kind: {pid}={kind}")
     unknown = [i for i in data.get("categories", {}) if i not in db["videos"]]
     if unknown:
@@ -309,7 +312,7 @@ Existing categories: {'; '.join(names) or 'none'}
                 if 0 <= index < len(todo) and name and name not in (UNSORTED, UNAVAILABLE):
                     chosen[todo[index]["id"]] = name
             kinds = {fresh[int(n) - 1]["id"]: k for n, k in (data.get("kinds") or {}).items()
-                     if 0 < int(n) <= len(fresh) and k in STALE_MONTHS}
+                     if 0 < int(n) <= len(fresh) and k in KINDS}
         except (ValueError, KeyError, TypeError, AttributeError):
             raise Fail("Claude replied in an unexpected format. Try sorting again.")
         if not chosen:
@@ -361,7 +364,6 @@ def view(db=None):
         if not v["playlists"]:
             continue
         kinds = {db["playlists"][p]["kind"] for p in v["playlists"] if p in db["playlists"]}
-        limits = [STALE_MONTHS[k] for k in kinds if STALE_MONTHS[k]]
         months = None
         if v.get("published"):
             months = int((date.today() - date.fromisoformat(v["published"])).days / 30.44)
@@ -369,7 +371,8 @@ def view(db=None):
             "id": v["id"], "title": v["title"], "channel": v.get("channel"),
             "published": v.get("published"), "months_old": months,
             "duration": v.get("duration"), "views": v.get("views"),
-            "stale": bool(limits and months is not None and months >= min(limits)),
+            "stale": bool(months is not None and months >= STALE_AFTER_MONTHS
+                          and AI_CATEGORY.search(v.get("category") or "")),
             "copies": max(len(p) for p in v["playlists"].values()),
             "music": kinds == {"music"}, "playlists": list(v["playlists"]), "available": v["available"],
             "summary": v.get("summary"), "url": f"https://www.youtube.com/watch?v={v['id']}",

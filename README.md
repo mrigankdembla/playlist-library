@@ -26,6 +26,8 @@ A summary appears only when you ask for one:
 - Switch between playlists without processing anything again.
 - Summaries only when you click, with timestamps and a "Watch it?" verdict.
 - Videos over an hour are summarised in 30-minute parts, one per click.
+- Reference links from each description, such as GitHub repos.
+- Copy a playlist as a workbook (category, video link, summary, links) into Notion or Google Docs.
 - A "May be outdated" flag on AI videos older than six months.
 - Watched marks, search, sorting, moving videos between categories.
 - Optional export to Notion through Claude Code.

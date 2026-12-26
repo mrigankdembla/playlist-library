@@ -118,6 +118,41 @@ def playlist_id(url):
     return pid
 
 
+# Social, shop and shortened links are left out: they are promotion, or hide where they lead.
+SKIP_HOSTS = ("youtube.com", "youtu.be", "twitter.com", "x.com", "instagram.com", "facebook.com", "linkedin.com",
+              "tiktok.com", "discord.gg", "discord.com", "t.me", "telegram.me", "whatsapp.com", "patreon.com",
+              "buymeacoffee.com", "spotify.com", "bandcamp.com", "bit.ly", "goo.gl", "tinyurl.com", "amzn.to", "amazon.com", "amazon.in", "linktr.ee")
+PROMO = re.compile(r"sponsor|discount|coupon|affiliate|use code|% off|referral", re.I)
+
+
+def references(text, limit=8):
+    """Links worth following up from a description, code repositories first."""
+    found = []
+    for line in (text or "").splitlines():
+        if PROMO.search(line):
+            continue
+        for url in re.findall(r"https?://[^\s<>\"'`|]+", line):
+            url = url.rstrip(".,;:!?)]}*_")
+            try:
+                host = (urlparse(url).hostname or "").lower()
+            except ValueError:
+                continue
+            if "." in host and not any(host == h or host.endswith("." + h) for h in SKIP_HOSTS) and url not in found:
+                found.append(url)
+    found.sort(key=lambda u: urlparse(u).hostname.lower() not in ("github.com", "gitlab.com", "huggingface.co"))
+    return found[:limit]
+
+
+def saved_links(v):
+    if v.get("links") is not None:
+        return v["links"]
+    # Older entries kept only the first 600 characters, so the last link may be cut in half.
+    text = v.get("description") or ""
+    if len(text) >= 600:
+        text = re.sub(r"\S+$", "", text)
+    return references(text)
+
+
 def details(vid):
     """Full metadata for one video. Returns None when it cannot be read."""
     try:
@@ -136,6 +171,7 @@ def details(vid):
         "published": f"{day[:4]}-{day[4:6]}-{day[6:]}" if len(day) == 8 else None,
         "duration": d.get("duration"),
         "description": (d.get("description") or "")[:600],
+        "links": references(d.get("description")),
         "views": d.get("view_count"),
     }
 
@@ -192,7 +228,7 @@ def add(url, browser=None, workers=3, progress=lambda stage, done=0, total=0: No
             db["playlists"][pid]["new"] = True
 
     videos = update(merge)["videos"]
-    todo = [i for i in positions if videos[i]["available"] and not videos[i].get("published")]
+    todo = [i for i in positions if videos[i]["available"] and (not videos[i].get("published") or videos[i].get("links") is None)]
     failed = done = 0
     blocked = False
     progress("details", 0, len(todo))
@@ -375,7 +411,7 @@ def view(db=None):
                           and AI_CATEGORY.search(v.get("category") or "")),
             "copies": max(len(p) for p in v["playlists"].values()),
             "music": kinds == {"music"}, "playlists": list(v["playlists"]), "available": v["available"],
-            "summary": v.get("summary"), "url": f"https://www.youtube.com/watch?v={v['id']}",
+            "summary": v.get("summary"), "links": saved_links(v), "url": f"https://www.youtube.com/watch?v={v['id']}",
         }
         name = (v.get("category") or UNSORTED) if v["available"] else UNAVAILABLE
         groups.setdefault(name, []).append(item)
@@ -398,6 +434,8 @@ def transcript(vid, folder):
         if "not a bot" in r.stderr:
             raise Fail("YouTube is temporarily blocking requests from this computer. Wait an hour or so, then try again.")
         raise Fail(f"YouTube did not return this video: {r.stderr.strip()[-200:]}")
+    if info.get("id"):  # the full description is here anyway, so keep its links
+        update(lambda db: db["videos"].get(info["id"], {}).update(links=references(info.get("description"))))
     manual = [k for k in (info.get("subtitles") or {}) if k != "live_chat"]
     auto = list(info.get("automatic_captions") or {})
     lang = (info.get("language") or "en").split("-")[0]
@@ -601,6 +639,7 @@ def notion_export(only=None):
                     v["duration"] and f"{round(v['duration'] / 60)} min", v["stale"] and "⚠ may be outdated"]
             out.append(f"## [{md(v['title'])}]({v['url']})")
             out.append(md(" · ".join(m for m in meta if m)))
+            out += [f"- {u}" for u in v["links"]]
             s = v["summary"]
             if s:
                 out.append(md(s["about"]))

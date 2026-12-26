@@ -68,6 +68,21 @@ class Base(unittest.TestCase):
         return {c["name"]: [v["id"] for v in c["videos"]] for c in playlist.view()["categories"]}
 
 
+class References(unittest.TestCase):
+    def test_keeps_useful_links_and_drops_promotion(self):
+        text = ("Docs: https://example.org/guide.\n"
+                "Code (https://github.com/a/b)\n"
+                "Follow https://twitter.com/x and https://bit.ly/abc\n"
+                "Sponsor: https://shop.example.com/deal\n"
+                "javascript:alert(1) https://example.org/guide")
+        self.assertEqual(playlist.references(text), ["https://github.com/a/b", "https://example.org/guide"])
+
+    def test_a_link_cut_off_in_an_old_entry_is_dropped(self):
+        cut = ("x" * 570 + " https://example.org/very/long/path")[:600]
+        self.assertEqual(playlist.saved_links({"description": cut}), [])
+        self.assertEqual(playlist.saved_links({"description": "https://example.org/a"}), ["https://example.org/a"])
+
+
 class Links(unittest.TestCase):
     def test_accepts_playlist_links(self):
         self.assertEqual(playlist.playlist_id(URL + "&si=abc"), PID)

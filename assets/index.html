@@ -96,6 +96,8 @@ h3 a{color:var(--ink)}
 .cost{font:12px var(--ui);color:var(--dim)}
 
 .more{display:block;margin:12px auto 0}
+.export{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--dim)}
+.refs{margin:0 0 12px;padding-left:18px;font:13px/1.7 var(--ui);overflow-wrap:anywhere}
 .empty{background:var(--surface);border-radius:12px;padding:32px;margin-top:20px;color:var(--dim)}
 #status{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;width:min(620px,calc(100% - 32px));background:var(--surface);border:1px solid var(--accent);border-radius:12px;padding:12px 16px;box-shadow:0 8px 28px rgb(10 16 30/.25)}
 progress{width:100%;height:6px;accent-color:var(--accent)}
@@ -148,6 +150,11 @@ progress{width:100%;height:6px;accent-color:var(--accent)}
         <option value="unwatched">Not watched</option>
         <option value="summarized">Summarized</option>
       </select>
+    </div>
+    <div class="export">
+      <button class="btn" type="button" id="tonotion">Copy for Notion</button>
+      <button class="btn" type="button" id="todocs">Copy for Google Docs</button>
+      <span id="copied" role="status"></span>
     </div>
     <div id="list"></div>
   </main>
@@ -226,6 +233,8 @@ function summaryBox(v, s, act) {
     ? [watch, ...s.parts.map(x => el("section", {className: "part"}, el("h4", {textContent: clock(x.start) + " to " + clock(x.end)}), el("p", {textContent: x.about}), points(x.points))),
        s.parts.length < s.parts_total && button("next", "Summarize part " + (s.parts.length + 1) + " of " + s.parts_total)]
     : [el("p", {textContent: s.about}), points(s.points), watch, v.duration > LONG && button("redo", "Redo in 30-minute parts")];
+  if (v.links.length) body.push(el("p", {className: "cost", textContent: "Links from the description. The uploader wrote them; check before you open or run anything."}),
+    el("ul", {className: "refs"}, ...v.links.map(u => el("li", null, link(u, u)))));
   return el("div", {className: "sum"}, ...body.filter(Boolean),
     s.tokens && el("div", {className: "cost", textContent: "Used about " + s.tokens.toLocaleString("en-US") + " tokens. Saved, so opening it again is free."}));
 }
@@ -272,6 +281,9 @@ function card(v) {
         if (error) { state.note = error; draw(); }
       };
       actions.append(pickCat);
+      const copy = el("button", {className: "plain", type: "button", textContent: "Copy notes", title: "Copy this video, its summary and links"});
+      copy.onclick = async () => { copy.textContent = await copyRich(videoNotes(v, "h2")) ? "Copied" : "Could not copy"; };
+      actions.append(copy);
     }
     box.replaceChildren(el("div", {className: "row"}, thumb, el("div", {className: "info"},
       el("h3", null, link(v.url, v.title)),
@@ -422,12 +434,57 @@ function progress() {
   $("stage").textContent = (reading ? "Step 2 of 2, Claude is reading" : "Step 1 of 2, getting captions") + " (" + (job.elapsed || 0) + "s): " + job.title;
 }
 
+// Notes are built as elements, so video text stays text when pasted.
+function videoNotes(v, level) {
+  const s = v.summary;
+  const meta = [v.channel, v.published && "published " + v.published, length(v.duration)].filter(Boolean).join(", ");
+  return [el(level, null, link(v.url, v.title)), meta && el("p", {textContent: meta}),
+    s && el("p", {textContent: s.about}),
+    s && el("ul", null, ...s.points.map(p => el("li", null, link(v.url + "&t=" + seconds(p.at) + "s", p.at), " " + p.text))),
+    s && s.watch && el("p", {textContent: "Watch it? " + s.watch}),
+    v.links.length && el("p", {textContent: "Links from the description (not checked):"}),
+    v.links.length && el("ul", null, ...v.links.map(u => el("li", null, link(u, u))))].filter(Boolean);
+}
+// Playlist, then category, then video: whatever the page is currently showing.
+function workbook() {
+  return lib.playlists.filter(p => !current || p.id === current).flatMap(p => {
+    const groups = categories().filter(c => c.name !== "Unavailable" && (!chosen || c.name === chosen))
+      .map(c => ({name: c.name, videos: c.videos.filter(v => v.available && v.playlists.includes(p.id))}))
+      .filter(c => c.videos.length);
+    if (!groups.length) return [];
+    return [el("h1", {textContent: p.title}), ...groups.flatMap(c =>
+      [el("h2", {textContent: c.name}), ...c.videos.flatMap(v => videoNotes(v, "h3"))])];
+  });
+}
+async function copyRich(nodes) {
+  const box = el("div", null, ...nodes);
+  const plain = nodes.map(n => n.tagName === "UL" ? [...n.children].map(li => "- " + li.textContent).join("\n")
+    : (/^H[1-3]$/.test(n.tagName) ? "#".repeat(+n.tagName[1]) + " " : "") + n.textContent + (n.querySelector("a") && n.tagName !== "P" ? "\n" + n.querySelector("a").href : "")).join("\n");
+  try {
+    await navigator.clipboard.write([new ClipboardItem({
+      "text/html": new Blob([box.innerHTML], {type: "text/html"}),
+      "text/plain": new Blob([plain], {type: "text/plain"}),
+    })]);
+    return true;
+  } catch (e) { return false; }
+}
+async function exportTo(name, url) {
+  const nodes = workbook(), videos = nodes.filter(n => n.tagName === "H3").length;
+  if (!videos) { $("copied").textContent = "Nothing to copy yet."; return; }
+  if (await copyRich(nodes)) $("copied").replaceChildren("Copied " + videos + " video" + (videos > 1 ? "s" : "") + ". ", link(url, "Open a new " + name), " and paste.");
+  else $("copied").textContent = "Your browser blocked copying. Try Chrome or Safari.";
+}
+$("tonotion").onclick = () => exportTo("Notion page", "https://notion.new");
+$("todocs").onclick = () => exportTo("Google Doc", "https://docs.new");
+
 function pick(name) {
   chosen = chosen === name ? null : name;
   ledger(); nav(); list();
 }
 function ledger() {
   const videos = everything(), left = unwatched(videos);
+  // Pasting a playlist belongs to the home view, not inside a playlist or a category.
+  $("add").hidden = lib.categories.length > 0 && !!(current || chosen);
   $("headline").textContent = videos.length ? hours(total(left)) + " left to watch" : "No videos yet";
   $("info").textContent = videos.length
     ? left.length + " videos from " + lib.playlists.filter(p => !current || p.id === current).map(p => p.title).join(", ") + ". Select a colour to see that category."
